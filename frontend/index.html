@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>VoxFlow Ops | Gemini Voice Agent Console</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
+    .card { background: #1e293b; border-radius: 10px; padding: 1rem 1.25rem; margin-top: 1rem; border-left: 4px solid #3b82f6; }
+    .pending { border-left-color: #f59e0b; }
+    .done { border-left-color: #10b981; }
+    button { background: #2563eb; color: white; border: none; padding: 0.7rem 1.2rem; border-radius: 8px; cursor: pointer; font-weight: 600; }
+    button.confirm { background: #059669; margin-top: 0.5rem; }
+  </style>
+</head>
+<body>
+  <h2>🎙️ VoxFlow Ops — Gemini Enterprise Voice Console</h2>
+  <button id="micBtn">Start Voice Command</button>
+  <p id="status">Status: Ready (Click mic and say: "Log P1 checkout bug, notify Priya on Slack, and block 4 PM sync")</p>
+  <div id="cards"></div>
+
+  <script>
+    const API_URL = "http://localhost:8000/api/execute";
+    let lastTranscript = "";
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const recognition = new SpeechRecognition();
+    recognition.lang = "en-US";
+
+    document.getElementById("micBtn").onclick = () => {
+      window.speechSynthesis.cancel();
+      recognition.start();
+      document.getElementById("status").innerText = "Listening...";
+    };
+
+    recognition.onresult = async (event) => {
+      lastTranscript = event.results[0][0].transcript;
+      document.getElementById("status").innerText = `User (Voice): "${lastTranscript}"`;
+      await runWorkflow(lastTranscript, false);
+    };
+
+    async function runWorkflow(transcript, confirmed) {
+      const res = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transcript, confirmed })
+      });
+      const data = await res.json();
+      renderCards(data.steps);
+    }
+
+    function renderCards(steps) {
+      const container = document.getElementById("cards");
+      container.innerHTML = "";
+      steps.forEach(step => {
+        const div = document.createElement("div");
+        div.className = `card ${step.status === "EXECUTED" ? "done" : "pending"}`;
+        div.innerHTML = `<strong>${step.tool}</strong> — <em>${step.status}</em><pre>${JSON.stringify(step.result || step.args, null, 2)}</pre>`;
+        container.appendChild(div);
+      });
+
+      if (steps.some(s => s.status === "PENDING_APPROVAL")) {
+        const confirmBtn = document.createElement("button");
+        confirmBtn.className = "confirm";
+        confirmBtn.innerText = "Approve & Execute All Actions";
+        confirmBtn.onclick = () => runWorkflow(lastTranscript, true);
+        container.appendChild(confirmBtn);
+        speak("I prepared your multi-step plan. Click approve or confirm to execute.");
+      } else {
+        speak("All workflow steps executed and logged.");
+      }
+    }
+
+    function speak(text) {
+      const utter = new SpeechSynthesisUtterance(text);
+      window.speechSynthesis.speak(utter);
+    }
+  </script>
+</body>
+</html>
